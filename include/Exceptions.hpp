@@ -1,47 +1,40 @@
-#ifndef EXCEPTIONS_HPP
-#define EXCEPTIONS_HPP
+#pragma once
 
-#include <exception>
+#include <stdexcept>
 #include <string>
 
-class TreeException : public std::exception {
-protected:
-    std::string message;
+class TreeException : public std::runtime_error {
 public:
-    explicit TreeException(const std::string& msg) : message(msg) {}
-    virtual const char* what() const noexcept override {
-        return message.c_str();
-    }
+    explicit TreeException(const std::string& message)
+        : std::runtime_error(message) {}
 };
 
-class EmptyContainerException : public TreeException {
+class KeyNotFoundException : public TreeException {
 public:
-    explicit EmptyContainerException(const std::string& msg = "Container is empty")
-        : TreeException(msg) {}
+    explicit KeyNotFoundException(const std::string& message)
+        : TreeException(message) {}
 };
 
-class ElementNotFoundException : public TreeException {
+class EmptyCollectionException : public TreeException {
 public:
-    explicit ElementNotFoundException(const std::string& msg = "Element not found")
-        : TreeException(msg) {}
+    explicit EmptyCollectionException(const std::string& message)
+        : TreeException(message) {}
 };
 
 class InvalidArgumentException : public TreeException {
 public:
-    explicit InvalidArgumentException(const std::string& msg = "Invalid argument")
-        : TreeException(msg) {}
-};
-
-class IndexOutOfRangeException : public TreeException {
-public:
-    explicit IndexOutOfRangeException(const std::string& msg = "Index out of range")
-        : TreeException(msg) {}
+    explicit InvalidArgumentException(const std::string& message)
+        : TreeException(message) {}
 };
 
 class FormatParseException : public TreeException {
 public:
-    explicit FormatParseException(const std::string& msg = "String format parse error")
-        : TreeException(msg) {}
+    explicit FormatParseException(const std::string& message)
+        : TreeException(message) {}
 };
 
-#endif
+class InvalidOperationException : public TreeException {
+public:
+    explicit InvalidOperationException(const std::string& message)
+        : TreeException(message) {}
+};

@@ -1,8 +1,7 @@
-#ifndef MENU_UI_HPP
-#define MENU_UI_HPP
+#pragma once
 
-void runAllUnitTests();
-void runInteractiveMenu();
-void runBenchmarks();
+namespace MenuUI {
 
-#endif
+    void run();
+
+}

@@ -1,5 +1,4 @@
-#ifndef IENUMERABLE_HPP
-#define IENUMERABLE_HPP
+#pragma once
 
 #include <memory>
 
@@ -18,5 +17,3 @@ public:
     virtual ~IEnumerable() = default;
     virtual std::unique_ptr<IEnumerator<T>> getEnumerator() const = 0;
 };
-
-#endif

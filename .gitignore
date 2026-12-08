@@ -1,2 +1,10 @@
-/benchmark_results.csv
-/lab1.exe
+*.o
+*.obj
+*.exe
+lab1
+avl_lab
+benchmark_results.csv
+benchmark_charts.png
+.vscode/
+build/
+__pycache__/

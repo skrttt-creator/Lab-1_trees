@@ -1,55 +1,33 @@
-#ifndef SET_HPP
-#define SET_HPP
+#pragma once
 
 #include <functional>
-#include <string>
-#include "BinarySearchTree.hpp"
+#include <memory>
+#include <variant>
+#include "AVLTree.hpp"
+#include "ICollection.hpp"
+#include "TreeAlgorithms.hpp"
 
 template <typename T>
-class Set : public ICollection<T>, public IEnumerable<T> {
+class Set : public ICollection<T> {
 private:
-    BinarySearchTree<T> tree;
+    AVLTree<T, std::monostate> tree;
 
 public:
     Set() = default;
-    Set(const Set<T>& other) : tree(other.tree) {}
-    Set(Set<T>&& other) noexcept : tree(std::move(other.tree)) {}
 
-    explicit Set(const BinarySearchTree<T>& bst) : tree(bst) {}
-
-    Set<T>& operator=(const Set<T>& other) {
-        if (this != &other) {
-            tree = other.tree;
-        }
-        return *this;
+    void insert(const T& value) {
+        tree.insert(value, std::monostate{});
     }
 
-    Set<T>& operator=(Set<T>&& other) noexcept {
-        if (this != &other) {
-            tree = std::move(other.tree);
-        }
-        return *this;
+    bool remove(const T& value) {
+        return tree.remove(value);
     }
 
-    ~Set() override = default;
-
-    bool insert(const T& item) {
-        return tree.insert(item);
+    bool contains(const T& value) const {
+        return tree.contains(value);
     }
 
-    void add(const T& item) override {
-        tree.add(item);
-    }
-
-    bool remove(const T& item) override {
-        return tree.remove(item);
-    }
-
-    bool contains(const T& item) const override {
-        return tree.contains(item);
-    }
-
-    std::size_t getSize() const override {
+    size_t getSize() const override {
         return tree.getSize();
     }
 
@@ -61,56 +39,46 @@ public:
         tree.clear();
     }
 
-    T getFirst() const override {
-        return tree.getFirst();
+    const ITreeNode<KeyValue<T, std::monostate>>* getRootNode() const {
+        return tree.getRootNode();
     }
 
     std::unique_ptr<IEnumerator<T>> getEnumerator() const override {
-        return tree.getEnumerator(TraversalOrder::LKP);
+        return std::make_unique<KeyEnumerator<T, std::monostate>>(tree.getEnumerator(TraversalOrder::LKP));
     }
 
-    Set<T> map(std::function<T(const T&)> func) const {
-        return Set<T>(tree.map(func));
+    Set<T> unite(const Set<T>& other) const {
+        Set<T> result(*this);
+        auto it = other.getEnumerator();
+        while (it->moveNext()) {
+            result.insert(it->getCurrent());
+        }
+        return result;
     }
 
-    Set<T> where(std::function<bool(const T&)> predicate) const {
-        return Set<T>(tree.where(predicate));
-    }
-
-    T reduce(std::function<T(const T&, const T&)> func, const T& initial) const {
-        return tree.reduce(func, initial);
-    }
-
-    Set<T> unionWith(const Set<T>& other) const {
-        return Set<T>(tree.merge(other.tree));
-    }
-
-    Set<T> intersectWith(const Set<T>& other) const {
+    Set<T> intersect(const Set<T>& other) const {
         Set<T> result;
         auto it = getEnumerator();
         while (it->moveNext()) {
-            const T& val = it->getCurrent();
-            if (other.contains(val)) {
-                result.insert(val);
+            if (other.contains(it->getCurrent())) {
+                result.insert(it->getCurrent());
             }
         }
         return result;
     }
 
-    Set<T> differenceWith(const Set<T>& other) const {
+    Set<T> difference(const Set<T>& other) const {
         Set<T> result;
         auto it = getEnumerator();
         while (it->moveNext()) {
-            const T& val = it->getCurrent();
-            if (!other.contains(val)) {
-                result.insert(val);
+            if (!other.contains(it->getCurrent())) {
+                result.insert(it->getCurrent());
             }
         }
         return result;
     }
 
     bool isSubsetOf(const Set<T>& other) const {
-        if (getSize() > other.getSize()) return false;
         auto it = getEnumerator();
         while (it->moveNext()) {
             if (!other.contains(it->getCurrent())) {
@@ -120,45 +88,57 @@ public:
         return true;
     }
 
-    bool equals(const Set<T>& other) const {
-        return tree == other.tree;
+    Set<T> map(TreeAlgorithms::NonDeduced<std::function<T(const T&)>> func) const {
+        Set<T> result;
+        auto it = getEnumerator();
+        while (it->moveNext()) {
+            result.insert(func(it->getCurrent()));
+        }
+        return result;
     }
 
-    std::string toString() const {
-        return tree.toString(TraversalOrder::LKP);
+    Set<T> where(TreeAlgorithms::NonDeduced<std::function<bool(const T&)>> predicate) const {
+        Set<T> result;
+        auto it = getEnumerator();
+        while (it->moveNext()) {
+            if (predicate(it->getCurrent())) {
+                result.insert(it->getCurrent());
+            }
+        }
+        return result;
     }
 
-    void fromString(const std::string& str) {
-        tree.fromString(str, TraversalOrder::KLP);
+    template <typename Acc>
+    Acc reduce(TreeAlgorithms::NonDeduced<std::function<Acc(const Acc&, const T&)>> func, Acc initial) const {
+        Acc accumulator = initial;
+        auto it = getEnumerator();
+        while (it->moveNext()) {
+            accumulator = func(accumulator, it->getCurrent());
+        }
+        return accumulator;
     }
 
     Set<T> operator+(const Set<T>& other) const {
-        return unionWith(other);
+        return unite(other);
     }
 
     Set<T> operator*(const Set<T>& other) const {
-        return intersectWith(other);
+        return intersect(other);
     }
 
     Set<T> operator-(const Set<T>& other) const {
-        return differenceWith(other);
-    }
-
-    bool operator==(const Set<T>& other) const {
-        return equals(other);
-    }
-
-    bool operator!=(const Set<T>& other) const {
-        return !equals(other);
+        return difference(other);
     }
 
     bool operator<=(const Set<T>& other) const {
         return isSubsetOf(other);
     }
 
-    const BinarySearchTree<T>& getInternalTree() const {
-        return tree;
+    bool operator==(const Set<T>& other) const {
+        return tree == other.tree;
+    }
+
+    bool operator!=(const Set<T>& other) const {
+        return tree != other.tree;
     }
 };
-
-#endif

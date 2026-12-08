@@ -1,107 +1,112 @@
-#ifndef TREE_ENUMERATOR_HPP
-#define TREE_ENUMERATOR_HPP
+#pragma once
 
+#include <memory>
+#include <utility>
 #include "IEnumerable.hpp"
 #include "Exceptions.hpp"
+#include "KeyValue.hpp"
 
 enum class TraversalOrder {
     KLP,
     KPL,
-    LPK,
     LKP,
-    PLK,
-    PKL
+    PKL,
+    LPK,
+    PLK
 };
 
 template <typename T>
-struct TreeNode {
-    T data;
-    TreeNode<T>* left;
-    TreeNode<T>* right;
-    int height;
-
-    explicit TreeNode(const T& value)
-        : data(value), left(nullptr), right(nullptr), height(1) {}
+class ITreeNode {
+public:
+    virtual ~ITreeNode() = default;
+    virtual const T& getData() const = 0;
+    virtual const ITreeNode<T>* getLeft() const = 0;
+    virtual const ITreeNode<T>* getRight() const = 0;
 };
 
 template <typename T>
 class TreeEnumerator : public IEnumerator<T> {
 private:
     struct StackFrame {
-        const TreeNode<T>* node;
+        const ITreeNode<T>* node;
         bool visited;
         StackFrame* next;
-        StackFrame(const TreeNode<T>* n, bool v, StackFrame* nxt)
+
+        StackFrame(const ITreeNode<T>* n, bool v, StackFrame* nxt)
             : node(n), visited(v), next(nxt) {}
     };
 
-    const TreeNode<T>* root;
+    const ITreeNode<T>* root;
     TraversalOrder order;
     StackFrame* stackTop;
-    const TreeNode<T>* current;
+    const ITreeNode<T>* current;
 
-    void push(const TreeNode<T>* node, bool visited = false) {
-        if (!node) return;
+    void push(const ITreeNode<T>* node, bool visited) {
+        if (!node) {
+            return;
+        }
         stackTop = new StackFrame(node, visited, stackTop);
     }
 
-    StackFrame pop() {
-        StackFrame top = *stackTop;
-        StackFrame* old = stackTop;
-        stackTop = stackTop->next;
-        delete old;
-        return top;
+    void pop(const ITreeNode<T>*& outNode, bool& outVisited) {
+        StackFrame* top = stackTop;
+        outNode = top->node;
+        outVisited = top->visited;
+        stackTop = top->next;
+        delete top;
     }
 
     void clearStack() {
         while (stackTop) {
-            StackFrame* old = stackTop;
-            stackTop = stackTop->next;
-            delete old;
+            StackFrame* next = stackTop->next;
+            delete stackTop;
+            stackTop = next;
         }
     }
 
-    void expandFrame(const TreeNode<T>* node) {
-        if (!node) return;
+    void expandFrame(const ITreeNode<T>* node) {
         switch (order) {
             case TraversalOrder::KLP:
-                push(node->right, false);
-                push(node->left, false);
+                push(node->getRight(), false);
+                push(node->getLeft(), false);
                 push(node, true);
                 break;
             case TraversalOrder::KPL:
-                push(node->left, false);
-                push(node->right, false);
+                push(node->getLeft(), false);
+                push(node->getRight(), false);
                 push(node, true);
+                break;
+            case TraversalOrder::LKP:
+                push(node->getRight(), false);
+                push(node, true);
+                push(node->getLeft(), false);
+                break;
+            case TraversalOrder::PKL:
+                push(node->getLeft(), false);
+                push(node, true);
+                push(node->getRight(), false);
                 break;
             case TraversalOrder::LPK:
                 push(node, true);
-                push(node->right, false);
-                push(node->left, false);
-                break;
-            case TraversalOrder::LKP:
-                push(node->right, false);
-                push(node, true);
-                push(node->left, false);
+                push(node->getRight(), false);
+                push(node->getLeft(), false);
                 break;
             case TraversalOrder::PLK:
                 push(node, true);
-                push(node->left, false);
-                push(node->right, false);
-                break;
-            case TraversalOrder::PKL:
-                push(node->left, false);
-                push(node, true);
-                push(node->right, false);
+                push(node->getLeft(), false);
+                push(node->getRight(), false);
                 break;
         }
     }
 
 public:
-    TreeEnumerator(const TreeNode<T>* rootNode, TraversalOrder traversalOrder = TraversalOrder::LKP)
+    TreeEnumerator(const ITreeNode<T>* rootNode, TraversalOrder traversalOrder = TraversalOrder::LKP)
         : root(rootNode), order(traversalOrder), stackTop(nullptr), current(nullptr) {
         reset();
     }
+
+    TreeEnumerator(const TreeEnumerator&) = delete;
+    TreeEnumerator& operator=(const TreeEnumerator&) = delete;
 
     ~TreeEnumerator() override {
         clearStack();
@@ -109,12 +114,14 @@ public:
 
     bool moveNext() override {
         while (stackTop) {
-            StackFrame frame = pop();
-            if (frame.visited) {
-                current = frame.node;
+            const ITreeNode<T>* node = nullptr;
+            bool visited = false;
+            pop(node, visited);
+            if (visited) {
+                current = node;
                 return true;
             }
-            expandFrame(frame.node);
+            expandFrame(node);
         }
         current = nullptr;
         return false;
@@ -122,9 +129,9 @@ public:
 
     const T& getCurrent() const override {
         if (!current) {
-            throw EmptyContainerException("Enumerator does not point to a valid element");
+            throw InvalidOperationException("Enumerator is not positioned on a valid element");
         }
-        return current->data;
+        return current->getData();
     }
 
     void reset() override {
@@ -136,4 +143,24 @@ public:
     }
 };
 
-#endif
+template <typename K, typename V>
+class KeyEnumerator : public IEnumerator<K> {
+private:
+    std::unique_ptr<IEnumerator<KeyValue<K, V>>> inner;
+
+public:
+    explicit KeyEnumerator(std::unique_ptr<IEnumerator<KeyValue<K, V>>> enumerator)
+        : inner(std::move(enumerator)) {}
+
+    bool moveNext() override {
+        return inner->moveNext();
+    }
+
+    const K& getCurrent() const override {
+        return inner->getCurrent().key;
+    }
+
+    void reset() override {
+        inner->reset();
+    }
+};
