@@ -8,6 +8,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <random>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -112,7 +113,7 @@ namespace MenuUI {
                         auto it = tree.getEnumerator(order);
                         while (it->moveNext()) {
                             const auto& entry = it->getCurrent();
-                            std::cout << "[" << entry.key << ": " << entry.value << "] ";
+                            std::cout << "[" << entry.first << ": " << entry.second << "] ";
                         }
                         std::cout << "\n";
                     } else if (choice == 6) {
@@ -213,9 +214,9 @@ namespace MenuUI {
                         auto it = students.getEnumerator(TraversalOrder::LKP);
                         while (it->moveNext()) {
                             const auto& entry = it->getCurrent();
-                            std::cout << entry.key.series << " " << entry.key.number << " -> "
-                                      << entry.value.firstName << " " << entry.value.lastName
-                                      << " (" << entry.value.group << ")\n";
+                            std::cout << entry.first.series << " " << entry.first.number << " -> "
+                                      << entry.second.firstName << " " << entry.second.lastName
+                                      << " (" << entry.second.group << ")\n";
                         }
                     }
                 } catch (const TreeException& ex) {
@@ -292,33 +293,52 @@ namespace MenuUI {
 
         struct BenchmarkRow {
             int elements;
-            double insertMs;
-            double searchMs;
-            double removeMs;
+            double insertNs;
+            double searchNs;
+            double removeNs;
             int height;
         };
+
+        // Робастная оценка времени одиночной операции: сортируем выборку, отбрасываем
+        // нижние 25% и верхние 25% (выбросы планировщика ОС) и усредняем центральную половину.
+        double computeTrimmedMean(std::vector<double>& samples) {
+            std::sort(samples.begin(), samples.end());
+            size_t beginIdx = samples.size() / 4;
+            size_t endIdx = samples.size() - beginIdx;
+            double sum = 0.0;
+            for (size_t i = beginIdx; i < endIdx; ++i) {
+                sum += samples[i];
+            }
+            return sum / static_cast<double>(endIdx - beginIdx);
+        }
 
         void printAsciiChart(const std::vector<BenchmarkRow>& rows) {
             double maxInsert = 0.0;
             for (const auto& r : rows) {
-                maxInsert = std::max(maxInsert, r.insertMs);
+                maxInsert = std::max(maxInsert, r.insertNs);
             }
             if (maxInsert <= 0.0) {
                 maxInsert = 1.0;
             }
 
-            std::cout << "\nASCII-диаграмма времени вставки (ms):\n";
+            std::cout << "\nASCII-диаграмма времени вставки N-го элемента (ns):\n";
             const int maxBarWidth = 40;
             for (const auto& r : rows) {
-                int barLen = static_cast<int>(std::round((r.insertMs / maxInsert) * maxBarWidth));
+                int barLen = static_cast<int>(std::round((r.insertNs / maxInsert) * maxBarWidth));
                 std::cout << std::setw(8) << r.elements << " | "
                           << std::string(static_cast<size_t>(std::max(1, barLen)), '#')
-                          << " " << std::fixed << std::setprecision(2) << r.insertMs << " ms (h=" << r.height << ")\n";
+                          << " " << std::fixed << std::setprecision(1) << r.insertNs
+                          << " ns (h=" << r.height << ")\n";
             }
         }
 
         void runBenchmarks() {
-            const std::vector<int> sizes = {5000, 10000, 25000, 50000, 100000, 200000};
+            const std::vector<int> sizes = {1000, 2500, 5000, 10000, 25000, 50000, 100000, 200000};
+            const int trials = 500;
+
+            using Clock = std::chrono::steady_clock;
+            using Ns = std::chrono::duration<double, std::nano>;
+
             std::vector<BenchmarkRow> results;
             results.reserve(sizes.size());
 
@@ -327,68 +347,119 @@ namespace MenuUI {
                 std::cout << "Не удалось открыть benchmark_results.csv для записи.\n";
                 return;
             }
-            csv << "Elements,Insert_ms,Search_ms,Remove_ms,Height\n";
+            csv << "Elements,Insert_ns,Search_ns,Remove_ns,Height\n";
 
-            std::cout << "\nЗапуск бенчмарков (худший случай: отсортированная вставка 0..N-1)...\n";
-            std::cout << std::left << std::setw(10) << "Elements"
-                      << std::setw(13) << "Insert(ms)"
-                      << std::setw(13) << "Search(ms)"
-                      << std::setw(13) << "Remove(ms)"
+            std::cout << "\nЗапуск бенчмарков одиночных операций O(log N):\n"
+                      << "(предзаполнение дерева до N-1 элементов -> замер вставки N-го элемента, поиска и удаления)\n";
+            std::cout << std::left << std::setw(10) << "N"
+                      << std::setw(14) << "Insert(ns)"
+                      << std::setw(14) << "Search(ns)"
+                      << std::setw(14) << "Remove(ns)"
                       << std::setw(10) << "Height"
                       << "1.44*log2(N+2)\n";
-            std::cout << std::string(73, '-') << "\n";
+            std::cout << std::string(76, '-') << "\n";
+
+            std::mt19937 rng(42);
+            size_t totalFound = 0;
 
             for (int n : sizes) {
+                // 1. Заранее заполняем дерево до N - 1 чётных ключей в перемешанном порядке (вне таймера).
+                std::vector<int> baseKeys(static_cast<size_t>(n - 1));
+                for (int i = 0; i < n - 1; ++i) {
+                    baseKeys[static_cast<size_t>(i)] = i * 2;
+                }
+                std::shuffle(baseKeys.begin(), baseKeys.end(), rng);
+
                 AVLTree<int, int> tree;
-
-                auto t1 = std::chrono::high_resolution_clock::now();
-                for (int i = 0; i < n; ++i) {
-                    tree.insert(i, i);
+                for (int k : baseKeys) {
+                    tree.insert(k, k);
                 }
-                auto t2 = std::chrono::high_resolution_clock::now();
-                double insertMs = std::chrono::duration<double, std::milli>(t2 - t1).count();
 
-                int height = tree.getHeight();
-
-                size_t foundCount = 0;
-                auto t3 = std::chrono::high_resolution_clock::now();
-                for (int i = 0; i < n; ++i) {
-                    if (tree.contains(i)) {
-                        ++foundCount;
+                // Подготавливаем наборы ключей для 500 независимых замеров ДО старта таймера:
+                // - insertKeys: случайные нечётные ключи (гарантированно отсутствуют в дереве);
+                // - searchKeys / removeKeys: случайные чётные ключи (гарантированно есть в дереве).
+                std::uniform_int_distribution<int> distIdx(0, n - 2);
+                std::vector<int> insertKeys(static_cast<size_t>(trials));
+                std::vector<int> searchKeys(static_cast<size_t>(trials));
+                std::vector<int> removeKeys(static_cast<size_t>(trials));
+                for (int t = 0; t < trials; ++t) {
+                    insertKeys[static_cast<size_t>(t)] = distIdx(rng) * 2 + 1;
+                    int sIdx = distIdx(rng);
+                    int rIdx = distIdx(rng);
+                    if (rIdx == sIdx) {
+                        rIdx = (rIdx + 1) % (n - 1);
                     }
-                }
-                auto t4 = std::chrono::high_resolution_clock::now();
-                double searchMs = std::chrono::duration<double, std::milli>(t4 - t3).count();
-
-                if (foundCount != static_cast<size_t>(n)) {
-                    std::cout << "Ошибка верификации поиска при N=" << n << "\n";
+                    searchKeys[static_cast<size_t>(t)] = sIdx * 2;
+                    removeKeys[static_cast<size_t>(t)] = rIdx * 2;
                 }
 
-                auto t5 = std::chrono::high_resolution_clock::now();
-                for (int i = 0; i < n; ++i) {
-                    tree.remove(i);
-                }
-                auto t6 = std::chrono::high_resolution_clock::now();
-                double removeMs = std::chrono::duration<double, std::milli>(t6 - t5).count();
+                std::vector<double> insertSamples;
+                std::vector<double> searchSamples;
+                std::vector<double> removeSamples;
+                insertSamples.reserve(static_cast<size_t>(trials));
+                searchSamples.reserve(static_cast<size_t>(trials));
+                removeSamples.reserve(static_cast<size_t>(trials));
 
+                int heightAtN = 0;
+
+                for (int t = 0; t < trials; ++t) {
+                    int insK = insertKeys[static_cast<size_t>(t)];
+                    int srchK = searchKeys[static_cast<size_t>(t)];
+                    int remK = removeKeys[static_cast<size_t>(t)];
+
+                    // Замер 1: вставка N-го элемента (размер растёт с N-1 до N).
+                    auto t1 = Clock::now();
+                    tree.insert(insK, insK);
+                    auto t2 = Clock::now();
+                    insertSamples.push_back(Ns(t2 - t1).count());
+
+                    if (t == 0) {
+                        heightAtN = tree.getHeight();
+                    }
+
+                    // Замер 2: одиночный поиск contains в дереве размера N.
+                    auto t3 = Clock::now();
+                    bool found = tree.contains(srchK);
+                    auto t4 = Clock::now();
+                    if (found) {
+                        ++totalFound;
+                    }
+                    searchSamples.push_back(Ns(t4 - t3).count());
+
+                    // Замер 3: одиночное удаление remove из дерева размера N (размер падает до N-1).
+                    auto t5 = Clock::now();
+                    tree.remove(remK);
+                    auto t6 = Clock::now();
+                    removeSamples.push_back(Ns(t6 - t5).count());
+
+                    // Вне таймера возвращаем дерево точно к исходным N-1 чётным ключам.
+                    tree.remove(insK);
+                    tree.insert(remK, remK);
+                }
+
+                double insertNs = computeTrimmedMean(insertSamples);
+                double searchNs = computeTrimmedMean(searchSamples);
+                double removeNs = computeTrimmedMean(removeSamples);
                 double theoreticalBound = 1.44 * std::log2(static_cast<double>(n) + 2.0);
 
-                results.push_back({n, insertMs, searchMs, removeMs, height});
-                csv << n << "," << std::fixed << std::setprecision(3)
-                    << insertMs << "," << searchMs << "," << removeMs << "," << height << "\n";
+                results.push_back({n, insertNs, searchNs, removeNs, heightAtN});
+                csv << n << "," << std::fixed << std::setprecision(2)
+                    << insertNs << "," << searchNs << "," << removeNs << "," << heightAtN << "\n";
 
                 std::cout << std::left << std::setw(10) << n
-                          << std::fixed << std::setprecision(2)
-                          << std::setw(13) << insertMs
-                          << std::setw(13) << searchMs
-                          << std::setw(13) << removeMs
-                          << std::setw(10) << height
-                          << theoreticalBound << "\n";
+                          << std::fixed << std::setprecision(1)
+                          << std::setw(14) << insertNs
+                          << std::setw(14) << searchNs
+                          << std::setw(14) << removeNs
+                          << std::setw(10) << heightAtN
+                          << std::setprecision(2) << theoreticalBound << "\n";
             }
 
             csv.close();
             printAsciiChart(results);
-            std::cout << "\nДанные сохранены в benchmark_results.csv\n";
+            std::cout << "\nВерификация поиска: найдено " << totalFound << " / "
+                      << (sizes.size() * static_cast<size_t>(trials)) << " элементов.\n";
+            std::cout << "Данные сохранены в benchmark_results.csv\n";
 
             int pyStatus = std::system("python plot_benchmarks.py");
             if (pyStatus != 0) {

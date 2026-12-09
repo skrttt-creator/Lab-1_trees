@@ -2,9 +2,9 @@
 
 #include <iostream>
 #include <string>
+#include <utility>
 #include <variant>
 #include "TreeEnumerator.hpp"
-#include "KeyValue.hpp"
 #include "AVLTree.hpp"
 
 namespace TreePrinter {
@@ -17,13 +17,13 @@ namespace TreePrinter {
         }
 
         template <typename K, typename V>
-        void printValue(std::ostream& os, const KeyValue<K, V>& kv) {
-            os << "[" << kv.key << ": " << kv.value << "]";
+        void printValue(std::ostream& os, const std::pair<const K, V>& entry) {
+            os << "[" << entry.first << ": " << entry.second << "]";
         }
 
         template <typename K>
-        void printValue(std::ostream& os, const KeyValue<K, std::monostate>& kv) {
-            os << kv.key;
+        void printValue(std::ostream& os, const std::pair<const K, std::monostate>& entry) {
+            os << entry.first;
         }
 
         template <typename T>

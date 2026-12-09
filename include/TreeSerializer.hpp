@@ -2,11 +2,26 @@
 
 #include <sstream>
 #include <string>
+#include <utility>
 #include "AVLTree.hpp"
 #include "IEnumerable.hpp"
 #include "Exceptions.hpp"
 
 namespace TreeSerializer {
+
+    namespace detail {
+
+        template <typename T>
+        void writeItem(std::ostream& os, const T& item) {
+            os << item;
+        }
+
+        template <typename K, typename V>
+        void writeItem(std::ostream& os, const std::pair<const K, V>& entry) {
+            os << entry.first << ' ' << entry.second;
+        }
+
+    }
 
     template <typename T>
     std::string toString(const IEnumerable<T>& collection) {
@@ -17,7 +32,7 @@ namespace TreeSerializer {
             if (!first) {
                 oss << ' ';
             }
-            oss << it->getCurrent();
+            detail::writeItem(oss, it->getCurrent());
             first = false;
         }
         return oss.str();
@@ -32,7 +47,7 @@ namespace TreeSerializer {
             if (!first) {
                 oss << ' ';
             }
-            oss << it->getCurrent();
+            detail::writeItem(oss, it->getCurrent());
             first = false;
         }
         return oss.str();

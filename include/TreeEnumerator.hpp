@@ -4,7 +4,6 @@
 #include <utility>
 #include "IEnumerable.hpp"
 #include "Exceptions.hpp"
-#include "KeyValue.hpp"
 
 enum class TraversalOrder {
     KLP,
@@ -146,10 +145,10 @@ public:
 template <typename K, typename V>
 class KeyEnumerator : public IEnumerator<K> {
 private:
-    std::unique_ptr<IEnumerator<KeyValue<K, V>>> inner;
+    std::unique_ptr<IEnumerator<std::pair<const K, V>>> inner;
 
 public:
-    explicit KeyEnumerator(std::unique_ptr<IEnumerator<KeyValue<K, V>>> enumerator)
+    explicit KeyEnumerator(std::unique_ptr<IEnumerator<std::pair<const K, V>>> enumerator)
         : inner(std::move(enumerator)) {}
 
     bool moveNext() override {
@@ -157,7 +156,7 @@ public:
     }
 
     const K& getCurrent() const override {
-        return inner->getCurrent().key;
+        return inner->getCurrent().first;
     }
 
     void reset() override {

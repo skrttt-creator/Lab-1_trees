@@ -1,7 +1,9 @@
 #include "Tests.hpp"
 
 #include <cmath>
+#include <functional>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -80,6 +82,64 @@ namespace {
         }
     }
 
+    void testKeyValidation() {
+        // 1. Проверка защиты типов ключа на этапе компиляции (SFINAE + static_assert):
+        static_assert(!IsValidTreeKey<std::function<double(double)>>::value,
+                      "std::function must be rejected as key");
+        static_assert(!IsValidTreeKey<MathFunc>::value,
+                      "Raw function pointer must be rejected as key");
+        static_assert(!IsValidTreeKey<Student>::value,
+                      "Student (no operator<) must be rejected as key");
+        static_assert(!IsValidTreeKey<Teacher>::value,
+                      "Teacher (no operator<) must be rejected as key");
+
+        static_assert(IsValidTreeKey<int>::value, "int must be valid key");
+        static_assert(IsValidTreeKey<double>::value, "double must be valid key");
+        static_assert(IsValidTreeKey<std::string>::value, "std::string must be valid key");
+        static_assert(IsValidTreeKey<PersonID>::value, "PersonID must be valid key");
+        static_assert(IsValidTreeKey<Complex>::value, "Complex must be valid key");
+
+        // 2. std::function свободно хранится как ЗНАЧЕНИЕ V благодаря std::pair<const K, V>:
+        AVLTree<std::string, std::function<double(double)>> fnTree;
+        fnTree.insert("square", [](double x) { return x * x; });
+        fnTree.insert("cube", [](double x) { return x * x * x; });
+        assertTrue(std::fabs(fnTree.get("square")(5.0) - 25.0) < 1e-9, "std::function as value works");
+        assertTrue(std::fabs(fnTree.get("cube")(3.0) - 27.0) < 1e-9, "std::function cube value works");
+
+        // 3. Рантайм-защита: NaN в качестве ключа double бросает InvalidArgumentException:
+        AVLTree<double, int> dTree;
+        dTree.insert(1.5, 10);
+        double nanKey = std::numeric_limits<double>::quiet_NaN();
+
+        bool caughtInsertNaN = false;
+        try {
+            dTree.insert(nanKey, 20);
+        } catch (const InvalidArgumentException&) {
+            caughtInsertNaN = true;
+        }
+        assertTrue(caughtInsertNaN, "AVLTree::insert(NaN) throws InvalidArgumentException");
+        assertTrue(dTree.getSize() == 1 && dTree.get(1.5) == 10, "tree remains intact after NaN rejection");
+
+        bool caughtContainsNaN = false;
+        try {
+            (void)dTree.contains(nanKey);
+        } catch (const InvalidArgumentException&) {
+            caughtContainsNaN = true;
+        }
+        assertTrue(caughtContainsNaN, "AVLTree::contains(NaN) throws InvalidArgumentException");
+
+        Set<double> dSet;
+        dSet.insert(3.14);
+        bool caughtSetNaN = false;
+        try {
+            dSet.insert(nanKey);
+        } catch (const InvalidArgumentException&) {
+            caughtSetNaN = true;
+        }
+        assertTrue(caughtSetNaN, "Set::insert(NaN) throws InvalidArgumentException");
+        assertTrue(dSet.getSize() == 1, "Set remains intact after NaN rejection");
+    }
+
     void testRuleOfFive() {
         AVLTree<int, std::string> a;
         a.insert(1, "one");
@@ -114,7 +174,7 @@ namespace {
             std::vector<int> out;
             auto it = tree.getEnumerator(order);
             while (it->moveNext()) {
-                out.push_back(it->getCurrent().key);
+                out.push_back(it->getCurrent().first);
             }
             return out;
         };
@@ -135,9 +195,9 @@ namespace {
         }
         assertTrue(caughtInvalid, "getCurrent before moveNext throws");
 
-        assertTrue(it->moveNext() && it->getCurrent().key == 5, "first moveNext");
+        assertTrue(it->moveNext() && it->getCurrent().first == 5, "first moveNext");
         it->reset();
-        assertTrue(it->moveNext() && it->getCurrent().key == 5, "reset restarts iteration");
+        assertTrue(it->moveNext() && it->getCurrent().first == 5, "reset restarts iteration");
     }
 
     void testSubtreeAndMerge() {
@@ -268,6 +328,8 @@ void runAllTests() {
     std::cout << "\nЗапуск модульных тестов...\n";
     testAVLCoreAndBalance();
     std::cout << "[OK] AVLTree: базовые операции и баланс\n";
+    testKeyValidation();
+    std::cout << "[OK] Key validation: SFINAE/static_assert (std::function) + NaN исключение\n";
     testRuleOfFive();
     std::cout << "[OK] AVLTree: правило пяти (копирование и перемещение)\n";
     testTraversalsAndEnumerator();
