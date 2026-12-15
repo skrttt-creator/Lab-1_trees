@@ -2,8 +2,8 @@
 
 #include <iostream>
 #include <string>
-#include <utility>
 #include <variant>
+#include "KeyValue.hpp"
 #include "TreeEnumerator.hpp"
 #include "AVLTree.hpp"
 
@@ -17,13 +17,13 @@ namespace TreePrinter {
         }
 
         template <typename K, typename V>
-        void printValue(std::ostream& os, const std::pair<const K, V>& entry) {
-            os << "[" << entry.first << ": " << entry.second << "]";
+        void printValue(std::ostream& os, const KeyValue<K, V>& entry) {
+            os << "[" << entry.key << ": " << entry.value << "]";
         }
 
         template <typename K>
-        void printValue(std::ostream& os, const std::pair<const K, std::monostate>& entry) {
-            os << entry.first;
+        void printValue(std::ostream& os, const KeyValue<K, std::monostate>& entry) {
+            os << entry.key;
         }
 
         template <typename T>
@@ -62,7 +62,7 @@ namespace TreePrinter {
         }
     }
 
-    template <typename K, typename V>
+    template <ValidTreeKey K, typename V>
     void print(const AVLTree<K, V>& tree, std::ostream& os = std::cout) {
         print(tree.getRootNode(), os);
     }

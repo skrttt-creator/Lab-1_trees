@@ -2,19 +2,13 @@
 
 #include <functional>
 #include <memory>
-#include <utility>
 #include <variant>
 #include "AVLTree.hpp"
 #include "ICollection.hpp"
 #include "TreeAlgorithms.hpp"
 
-template <typename T>
+template <ValidTreeKey T>
 class Set : public ICollection<T> {
-    static_assert(
-        IsValidTreeKey<T>::value,
-        "Set element type T must define operator< returning bool and cannot be std::function or a function pointer"
-    );
-
 private:
     AVLTree<T, std::monostate> tree;
 
@@ -45,7 +39,7 @@ public:
         tree.clear();
     }
 
-    const ITreeNode<std::pair<const T, std::monostate>>* getRootNode() const {
+    const ITreeNode<KeyValue<T, std::monostate>>* getRootNode() const {
         return tree.getRootNode();
     }
 

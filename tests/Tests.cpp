@@ -7,16 +7,22 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include "AVLTree.hpp"
 #include "CustomTypes.hpp"
+#include "DynamicArray.hpp"
 #include "Exceptions.hpp"
 #include "Set.hpp"
 #include "TreeAlgorithms.hpp"
 #include "TreeSerializer.hpp"
 
 namespace {
+
+    template <typename K, typename V>
+    concept CanInstantiateAVLTree = requires { typename AVLTree<K, V>; };
+
+    template <typename T>
+    concept CanInstantiateSet = requires { typename Set<T>; };
 
     void assertTrue(bool condition, const std::string& message) {
         if (!condition) {
@@ -83,23 +89,32 @@ namespace {
     }
 
     void testKeyValidation() {
-        // 1. Проверка защиты типов ключа на этапе компиляции (SFINAE + static_assert):
-        static_assert(!IsValidTreeKey<std::function<double(double)>>::value,
+        // 1. Проверка концепта ValidTreeKey и ограничений на инстанцирование шаблонов (C++20 concepts):
+        static_assert(!ValidTreeKey<std::function<double(double)>>,
                       "std::function must be rejected as key");
-        static_assert(!IsValidTreeKey<MathFunc>::value,
+        static_assert(!ValidTreeKey<MathFunc>,
                       "Raw function pointer must be rejected as key");
-        static_assert(!IsValidTreeKey<Student>::value,
+        static_assert(!ValidTreeKey<Student>,
                       "Student (no operator<) must be rejected as key");
-        static_assert(!IsValidTreeKey<Teacher>::value,
+        static_assert(!ValidTreeKey<Teacher>,
                       "Teacher (no operator<) must be rejected as key");
 
-        static_assert(IsValidTreeKey<int>::value, "int must be valid key");
-        static_assert(IsValidTreeKey<double>::value, "double must be valid key");
-        static_assert(IsValidTreeKey<std::string>::value, "std::string must be valid key");
-        static_assert(IsValidTreeKey<PersonID>::value, "PersonID must be valid key");
-        static_assert(IsValidTreeKey<Complex>::value, "Complex must be valid key");
+        static_assert(!CanInstantiateAVLTree<std::function<double(double)>, int>,
+                      "AVLTree with std::function key must fail concept constraint");
+        static_assert(!CanInstantiateAVLTree<MathFunc, int>,
+                      "AVLTree with raw function pointer key must fail concept constraint");
+        static_assert(!CanInstantiateSet<std::function<double(double)>>,
+                      "Set with std::function must fail concept constraint");
+        static_assert(CanInstantiateAVLTree<std::string, std::function<double(double)>>,
+                      "AVLTree with std::function value must satisfy concept constraint");
 
-        // 2. std::function свободно хранится как ЗНАЧЕНИЕ V благодаря std::pair<const K, V>:
+        static_assert(ValidTreeKey<int>, "int must be valid key");
+        static_assert(ValidTreeKey<double>, "double must be valid key");
+        static_assert(ValidTreeKey<std::string>, "std::string must be valid key");
+        static_assert(ValidTreeKey<PersonID>, "PersonID must be valid key");
+        static_assert(ValidTreeKey<Complex>, "Complex must be valid key");
+
+        // 2. std::function свободно хранится как ЗНАЧЕНИЕ V в KeyValue<K, V>:
         AVLTree<std::string, std::function<double(double)>> fnTree;
         fnTree.insert("square", [](double x) { return x * x; });
         fnTree.insert("cube", [](double x) { return x * x * x; });
@@ -171,20 +186,20 @@ namespace {
         tree.insert(5, 5);
 
         auto collect = [&tree](TraversalOrder order) {
-            std::vector<int> out;
+            DynamicArray<int> out;
             auto it = tree.getEnumerator(order);
             while (it->moveNext()) {
-                out.push_back(it->getCurrent().first);
+                out.pushBack(it->getCurrent().key);
             }
             return out;
         };
 
-        assertTrue(collect(TraversalOrder::KLP) == std::vector<int>({20, 10, 5, 30}), "KLP order");
-        assertTrue(collect(TraversalOrder::KPL) == std::vector<int>({20, 30, 10, 5}), "KPL order");
-        assertTrue(collect(TraversalOrder::LKP) == std::vector<int>({5, 10, 20, 30}), "LKP order");
-        assertTrue(collect(TraversalOrder::PKL) == std::vector<int>({30, 20, 10, 5}), "PKL order");
-        assertTrue(collect(TraversalOrder::LPK) == std::vector<int>({5, 10, 30, 20}), "LPK order");
-        assertTrue(collect(TraversalOrder::PLK) == std::vector<int>({30, 5, 10, 20}), "PLK order");
+        assertTrue(collect(TraversalOrder::KLP) == DynamicArray<int>({20, 10, 5, 30}), "KLP order");
+        assertTrue(collect(TraversalOrder::KPL) == DynamicArray<int>({20, 30, 10, 5}), "KPL order");
+        assertTrue(collect(TraversalOrder::LKP) == DynamicArray<int>({5, 10, 20, 30}), "LKP order");
+        assertTrue(collect(TraversalOrder::PKL) == DynamicArray<int>({30, 20, 10, 5}), "PKL order");
+        assertTrue(collect(TraversalOrder::LPK) == DynamicArray<int>({5, 10, 30, 20}), "LPK order");
+        assertTrue(collect(TraversalOrder::PLK) == DynamicArray<int>({30, 5, 10, 20}), "PLK order");
 
         auto it = tree.getEnumerator(TraversalOrder::LKP);
         bool caughtInvalid = false;
@@ -195,9 +210,9 @@ namespace {
         }
         assertTrue(caughtInvalid, "getCurrent before moveNext throws");
 
-        assertTrue(it->moveNext() && it->getCurrent().first == 5, "first moveNext");
+        assertTrue(it->moveNext() && it->getCurrent().key == 5, "first moveNext");
         it->reset();
-        assertTrue(it->moveNext() && it->getCurrent().first == 5, "reset restarts iteration");
+        assertTrue(it->moveNext() && it->getCurrent().key == 5, "reset restarts iteration");
     }
 
     void testSubtreeAndMerge() {
@@ -329,7 +344,7 @@ void runAllTests() {
     testAVLCoreAndBalance();
     std::cout << "[OK] AVLTree: базовые операции и баланс\n";
     testKeyValidation();
-    std::cout << "[OK] Key validation: SFINAE/static_assert (std::function) + NaN исключение\n";
+    std::cout << "[OK] Key validation: C++20 concepts (std::function / MathFunc) + NaN исключение\n";
     testRuleOfFive();
     std::cout << "[OK] AVLTree: правило пяти (копирование и перемещение)\n";
     testTraversalsAndEnumerator();

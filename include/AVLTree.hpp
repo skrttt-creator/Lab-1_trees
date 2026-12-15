@@ -2,36 +2,27 @@
 
 #include <algorithm>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <memory>
 #include <type_traits>
-#include <utility>
+#include "KeyValue.hpp"
 #include "ICollection.hpp"
 #include "TreeEnumerator.hpp"
 #include "Exceptions.hpp"
 
-
-template <typename K, typename = void>
-struct IsValidTreeKey : std::false_type {};
-
 template <typename K>
-struct IsValidTreeKey<K, std::void_t<
-    decltype(std::declval<const K&>() < std::declval<const K&>())
->> : std::bool_constant<
-    std::is_convertible_v<decltype(std::declval<const K&>() < std::declval<const K&>()), bool> &&
-    !std::is_function_v<std::remove_pointer_t<std::decay_t<K>>>
-> {};
+concept ValidTreeKey =
+    requires(const K& a, const K& b) {
+        { a < b } -> std::convertible_to<bool>;
+    } &&
+    !std::is_function_v<std::remove_pointer_t<std::decay_t<K>>>;
 
-template <typename K, typename V>
-class AVLTree : public ICollection<std::pair<const K, V>> {
-    static_assert(
-        IsValidTreeKey<K>::value,
-        "AVLTree key type K must define operator< returning bool and cannot be std::function or a function pointer"
-    );
-
+template <ValidTreeKey K, typename V>
+class AVLTree : public ICollection<KeyValue<K, V>> {
 private:
-    struct Node : public ITreeNode<std::pair<const K, V>> {
-        std::pair<const K, V> data;
+    struct Node : public ITreeNode<KeyValue<K, V>> {
+        KeyValue<K, V> data;
         Node* left;
         Node* right;
         int height;
@@ -39,15 +30,15 @@ private:
         Node(const K& key, const V& value)
             : data(key, value), left(nullptr), right(nullptr), height(1) {}
 
-        const std::pair<const K, V>& getData() const override {
+        const KeyValue<K, V>& getData() const override {
             return data;
         }
 
-        const ITreeNode<std::pair<const K, V>>* getLeft() const override {
+        const ITreeNode<KeyValue<K, V>>* getLeft() const override {
             return left;
         }
 
-        const ITreeNode<std::pair<const K, V>>* getRight() const override {
+        const ITreeNode<KeyValue<K, V>>* getRight() const override {
             return right;
         }
     };
@@ -68,8 +59,8 @@ private:
         }
     }
 
-    static bool entriesEqual(const std::pair<const K, V>& a, const std::pair<const K, V>& b) {
-        return !(a.first < b.first) && !(b.first < a.first) && (a.second == b.second);
+    static bool entriesEqual(const KeyValue<K, V>& a, const KeyValue<K, V>& b) {
+        return !(a.key < b.key) && !(b.key < a.key) && (a.value == b.value);
     }
 
     int getNodeHeight(const Node* node) const {
@@ -127,12 +118,12 @@ private:
             inserted = true;
             return new Node(key, value);
         }
-        if (key < node->data.first) {
+        if (key < node->data.key) {
             node->left = insertNode(node->left, key, value, inserted);
-        } else if (node->data.first < key) {
+        } else if (node->data.key < key) {
             node->right = insertNode(node->right, key, value, inserted);
         } else {
-            node->data.second = value;
+            node->data.value = value;
             inserted = false;
             return node;
         }
@@ -159,9 +150,9 @@ private:
             removed = false;
             return nullptr;
         }
-        if (key < node->data.first) {
+        if (key < node->data.key) {
             node->left = removeNode(node->left, key, removed);
-        } else if (node->data.first < key) {
+        } else if (node->data.key < key) {
             node->right = removeNode(node->right, key, removed);
         } else {
             removed = true;
@@ -182,9 +173,9 @@ private:
     const Node* findNode(const Node* node, const K& key) const {
         const Node* current = node;
         while (current) {
-            if (key < current->data.first) {
+            if (key < current->data.key) {
                 current = current->left;
-            } else if (current->data.first < key) {
+            } else if (current->data.key < key) {
                 current = current->right;
             } else {
                 return current;
@@ -196,9 +187,9 @@ private:
     Node* findNode(Node* node, const K& key) {
         Node* current = node;
         while (current) {
-            if (key < current->data.first) {
+            if (key < current->data.key) {
                 current = current->left;
-            } else if (current->data.first < key) {
+            } else if (current->data.key < key) {
                 current = current->right;
             } else {
                 return current;
@@ -211,7 +202,7 @@ private:
         if (!node) {
             return nullptr;
         }
-        Node* copy = new Node(node->data.first, node->data.second);
+        Node* copy = new Node(node->data.key, node->data.value);
         copy->height = node->height;
         copy->left = cloneNode(node->left);
         copy->right = cloneNode(node->right);
@@ -323,7 +314,7 @@ public:
         if (!found) {
             throw KeyNotFoundException("Key not found in AVLTree");
         }
-        return found->data.second;
+        return found->data.value;
     }
 
     const V& get(const K& key) const {
@@ -332,19 +323,19 @@ public:
         if (!found) {
             throw KeyNotFoundException("Key not found in AVLTree");
         }
-        return found->data.second;
+        return found->data.value;
     }
 
     V* tryGet(const K& key) {
         validateKey(key);
         Node* found = findNode(root, key);
-        return found ? &found->data.second : nullptr;
+        return found ? &found->data.value : nullptr;
     }
 
     const V* tryGet(const K& key) const {
         validateKey(key);
         const Node* found = findNode(root, key);
-        return found ? &found->data.second : nullptr;
+        return found ? &found->data.value : nullptr;
     }
 
     V& operator[](const K& key) {
@@ -354,7 +345,7 @@ public:
             insert(key, V{});
             found = findNode(root, key);
         }
-        return found->data.second;
+        return found->data.value;
     }
 
     size_t getSize() const override {
@@ -375,16 +366,16 @@ public:
         count = 0;
     }
 
-    const ITreeNode<std::pair<const K, V>>* getRootNode() const {
+    const ITreeNode<KeyValue<K, V>>* getRootNode() const {
         return root;
     }
 
-    std::unique_ptr<IEnumerator<std::pair<const K, V>>> getEnumerator() const override {
-        return std::make_unique<TreeEnumerator<std::pair<const K, V>>>(root, TraversalOrder::LKP);
+    std::unique_ptr<IEnumerator<KeyValue<K, V>>> getEnumerator() const override {
+        return std::make_unique<TreeEnumerator<KeyValue<K, V>>>(root, TraversalOrder::LKP);
     }
 
-    std::unique_ptr<IEnumerator<std::pair<const K, V>>> getEnumerator(TraversalOrder order) const {
-        return std::make_unique<TreeEnumerator<std::pair<const K, V>>>(root, order);
+    std::unique_ptr<IEnumerator<KeyValue<K, V>>> getEnumerator(TraversalOrder order) const {
+        return std::make_unique<TreeEnumerator<KeyValue<K, V>>>(root, order);
     }
 
     AVLTree<K, V> extractSubtree(const K& key) const {
@@ -408,7 +399,7 @@ public:
         auto it = other.getEnumerator(TraversalOrder::KLP);
         while (it->moveNext()) {
             const auto& entry = it->getCurrent();
-            result.insert(entry.first, entry.second);
+            result.insert(entry.key, entry.value);
         }
         return result;
     }

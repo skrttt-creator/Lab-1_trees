@@ -2,7 +2,7 @@
 
 #include <sstream>
 #include <string>
-#include <utility>
+#include "KeyValue.hpp"
 #include "AVLTree.hpp"
 #include "IEnumerable.hpp"
 #include "Exceptions.hpp"
@@ -17,8 +17,8 @@ namespace TreeSerializer {
         }
 
         template <typename K, typename V>
-        void writeItem(std::ostream& os, const std::pair<const K, V>& entry) {
-            os << entry.first << ' ' << entry.second;
+        void writeItem(std::ostream& os, const KeyValue<K, V>& entry) {
+            os << entry.key << ' ' << entry.value;
         }
 
     }
@@ -38,7 +38,7 @@ namespace TreeSerializer {
         return oss.str();
     }
 
-    template <typename K, typename V>
+    template <ValidTreeKey K, typename V>
     std::string toString(const AVLTree<K, V>& tree, TraversalOrder order = TraversalOrder::KLP) {
         std::ostringstream oss;
         auto it = tree.getEnumerator(order);
@@ -53,7 +53,7 @@ namespace TreeSerializer {
         return oss.str();
     }
 
-    template <typename K, typename V>
+    template <ValidTreeKey K, typename V>
     AVLTree<K, V> fromString(const std::string& str) {
         AVLTree<K, V> tree;
         std::istringstream iss(str);

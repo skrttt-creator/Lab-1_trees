@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <utility>
+#include "KeyValue.hpp"
 #include "IEnumerable.hpp"
 #include "Exceptions.hpp"
 
@@ -145,10 +146,10 @@ public:
 template <typename K, typename V>
 class KeyEnumerator : public IEnumerator<K> {
 private:
-    std::unique_ptr<IEnumerator<std::pair<const K, V>>> inner;
+    std::unique_ptr<IEnumerator<KeyValue<K, V>>> inner;
 
 public:
-    explicit KeyEnumerator(std::unique_ptr<IEnumerator<std::pair<const K, V>>> enumerator)
+    explicit KeyEnumerator(std::unique_ptr<IEnumerator<KeyValue<K, V>>> enumerator)
         : inner(std::move(enumerator)) {}
 
     bool moveNext() override {
@@ -156,7 +157,7 @@ public:
     }
 
     const K& getCurrent() const override {
-        return inner->getCurrent().first;
+        return inner->getCurrent().key;
     }
 
     void reset() override {
