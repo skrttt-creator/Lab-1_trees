@@ -46,8 +46,6 @@ private:
     Node* root;
     size_t count;
 
-    // Рантайм-защита ключа: отсекает NaN для вещественных чисел (float/double/long double)
-    // и проверяет иррефлексивность строгого порядка (key < key всегда должно быть false).
     static void validateKey(const K& key) {
         if constexpr (std::is_floating_point_v<K>) {
             if (std::isnan(key)) {
